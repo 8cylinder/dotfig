@@ -86,7 +86,7 @@ class Output:
             return True
         if self.color == "never":
             return _stdout_is_tty()
-        if os.environ.get("FORCE_COLOR"):
+        if os.environ.get("FORCE_COLOR", ""):
             return True
         return _stdout_is_tty()
 
@@ -100,11 +100,11 @@ def _make_console(mode: str, *, stderr: bool = False) -> Console:
         return Console(stderr=stderr, force_terminal=True, no_color=False)
     if mode == "never":
         return Console(stderr=stderr, force_terminal=False, no_color=True)
-    if os.environ.get("FORCE_COLOR"):
+    if os.environ.get("FORCE_COLOR", ""):
         return Console(stderr=stderr, force_terminal=True, no_color=False)
     if os.environ.get("TERM") == "dumb":
         return Console(stderr=stderr, force_terminal=False, no_color=True)
-    if os.environ.get("NO_COLOR"):
+    if os.environ.get("NO_COLOR", ""):
         return Console(stderr=stderr, no_color=True)
     return Console(stderr=stderr)
 

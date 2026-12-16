@@ -52,7 +52,7 @@ def show_diff(
     original = _diff_path(original)
     modified = _diff_path(modified)
 
-    if tool:
+    if tool is not None:
         executable = shutil.which(tool)
         if executable is not None:
             completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
