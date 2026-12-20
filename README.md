@@ -310,19 +310,20 @@ To use it in this shell:
 The `source` instruction goes to stderr, so command substitution gets only the
 path. The destination is resolved in this order:
 
-1. The first non-empty entry in `BASH_COMPLETION_USER_DIR`.
-2. `$XDG_DATA_HOME`.
-3. `~/.local/share`.
+1. `<first non-empty BASH_COMPLETION_USER_DIR entry>/completions`.
+2. `$XDG_DATA_HOME/bash-completion/completions`.
+3. `~/.local/share/bash-completion/completions`.
 
-The file is always named `dotfig.bash` and is overwritten on each run. Regenerate
-it after changing commands or options. Earlier versions wrote an unsuffixed
-`dotfig` file in the same directory; delete it if it is still there.
+The file is always named `dotfig.bash` and is overwritten on each run.
+Installation also removes an older unsuffixed `dotfig` file. Run
+`make install-completions` (also run by `make install`) after changing commands
+or options.
 
 Bash completion requires **bash 4.4 or newer** and bash-completion 2.18 or newer
 for automatic loading. On macOS, `/bin/bash` is 3.2, so install a newer bash
 (for example `brew install bash`) and use it as your shell. Zsh is not
 supported because dotfig writes bash completions only. `dotfig --completions`
-prints a warning when the `bash` on `PATH` is missing or older than 4.4.
+warns when `bash` is missing from `PATH`.
 
 ## Man page
 

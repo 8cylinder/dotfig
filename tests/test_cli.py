@@ -1032,7 +1032,6 @@ def test_completions_writes_bash_script(home: Path) -> None:
     assert "_dotfig_complete" in script.read_text()
     assert result.stdout.strip() == str(script)
     assert "source " + str(script) in result.stderr
-    assert "2.18" in result.stderr
 
 
 def test_completions_overwrites_existing_file(home: Path) -> None:
@@ -1052,7 +1051,7 @@ def test_completions_prefers_bash_completion_user_dir(
     monkeypatch.setenv("BASH_COMPLETION_USER_DIR", f":{target}:")
     result = run(["--completions"])
     assert result.exit_code == 0, output(result)
-    script = target / "bash-completion" / "completions" / "dotfig.bash"
+    script = target / "completions" / "dotfig.bash"
     assert script.is_file()
     assert result.stdout.strip() == str(script)
 
@@ -1084,24 +1083,11 @@ def test_completions_ignores_subcommand(home: Path) -> None:
     assert script.is_file()
 
 
-def test_completions_warns_for_old_bash(
-    home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = importlib.import_module("dotfig.completions")
-    monkeypatch.setattr(module, "_bash_version", lambda: (3, 2))
-
-    result = run(["--completions"])
-    assert result.exit_code == 0, output(result)
-    assert "bash 3.2 is too old" in result.stderr
-    script = home / "data" / "bash-completion" / "completions" / "dotfig.bash"
-    assert script.is_file()
-
-
 def test_completions_warns_when_bash_is_missing(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     module = importlib.import_module("dotfig.completions")
-    monkeypatch.setattr(module, "_bash_version", lambda: None)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: None)
 
     result = run(["--completions"])
     assert result.exit_code == 0, output(result)

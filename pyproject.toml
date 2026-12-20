@@ -40,7 +40,7 @@ build-backend = "uv_build"
 
 
 [tool.uv]
-required-version = ">=0.13,<0.14"
+required-version = ">=0.13"
 add-bounds = "exact"
 
 [tool.uv.pip]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib.metadata
 import os
 import sys
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from . import core
-from .completions import completions_callback
+from .completions import install_bash_completion
 from .config import Config, DotfigError, config_path
 from .diffview import ask_sync_direction, show_diff
 
@@ -207,6 +208,30 @@ def _print_config(
     if not value or ctx.resilient_parsing:
         return
     click.echo(config_path())
+    ctx.exit()
+
+
+def completions_callback(
+    ctx: click.Context,
+    _param: click.Parameter | None,
+    value: bool,  # ruff: ignore[boolean-type-hint-positional-argument]
+) -> None:
+    """Write static bash completions and exit.
+
+    Raises:
+        click.ClickException: If the completion script cannot be written.
+
+    """
+    if not value or ctx.resilient_parsing:
+        return
+    try:
+        install_bash_completion(
+            ctx.command,
+            ctx.info_name or "dotfig",
+            importlib.metadata.version("dotfig"),
+        )
+    except OSError as exc:
+        raise click.ClickException(str(exc)) from exc
     ctx.exit()
 
 

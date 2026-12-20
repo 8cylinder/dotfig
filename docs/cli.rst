@@ -35,7 +35,8 @@ FILES
 
 ``$XDG_DATA_HOME/bash-completion/completions/dotfig.bash``
     The generated bash completion script, unless ``BASH_COMPLETION_USER_DIR``
-    is set. Run ``dotfig --completions`` to write it.
+    is set. When it is set, the script goes in the first non-empty entry's
+    ``completions`` subdirectory. Run ``make install-completions`` to write it.
 
 ENVIRONMENT
 -----------
@@ -48,8 +49,9 @@ ENVIRONMENT
     ``~/.local/share``.
 
 ``BASH_COMPLETION_USER_DIR``
-    Colon-separated completion directories. The first non-empty entry takes
-    precedence over ``XDG_DATA_HOME``.
+    Colon-separated bash-completion base directories. The first non-empty entry
+    takes precedence over ``XDG_DATA_HOME``; scripts go in its ``completions``
+    subdirectory.
 
 ``NO_COLOR``, ``FORCE_COLOR``, ``TERM``
     Control color in ``--color=auto`` mode. ``--color=always`` and

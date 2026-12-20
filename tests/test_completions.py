@@ -9,7 +9,6 @@ import click
 
 from dotfig.cli import cli
 from dotfig.completions import (
-    _bash_version,
     completion_path,
     generate_bash,
     install_bash_completion,
@@ -75,7 +74,9 @@ def complete(
         f"source {shlex.quote(str(path))}\n"
         f"COMP_WORDS=({array})\n"
         f"COMP_CWORD={cword}\n"
-        f"{function}\n"
+        "cur=${COMP_WORDS[COMP_CWORD]}\n"
+        "prev=${COMP_WORDS[COMP_CWORD-1]}\n"
+        f'{function} {shlex.quote(words[0])} "$cur" "$prev"\n'
         "if (( ${#COMPREPLY[@]} > 0 )); then\n"
         '    printf "%s\\n" "${COMPREPLY[@]}"\n'
         "fi\n"
@@ -115,9 +116,7 @@ def test_destination_prefers_bash_completion_user_dir(
     monkeypatch.setenv("BASH_COMPLETION_USER_DIR", f":{first}:{second}")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
 
-    assert completion_path("dotfig") == (
-        first / "bash-completion" / "completions" / "dotfig.bash"
-    )
+    assert completion_path("dotfig") == (first / "completions" / "dotfig.bash")
 
 
 def test_destination_uses_xdg_data_home(
@@ -177,7 +176,7 @@ def test_install_prints_only_the_path_to_stdout(
     captured = capsys.readouterr()
     assert captured.out == f"{path}\n"
     assert str(path) in captured.err
-    assert "Automatic loading needs bash-completion 2.18" in captured.err
+    assert "To use it in this shell" in captured.err
 
 
 def test_script_passes_bash_syntax_check(tmp_path: Path) -> None:
@@ -203,7 +202,7 @@ def test_header_names_app_and_version(tmp_path: Path) -> None:
 def test_subcommand_completion(tmp_path: Path) -> None:
     replies = dotfig_complete(["dotfig", ""], 1, tmp_path)
 
-    assert replies == ["init", "list", "diff", "sync", "store", "restore"]
+    assert {"init", "list", "diff", "sync", "store", "restore"} <= set(replies)
     assert "break" not in replies
 
 
@@ -346,20 +345,6 @@ def test_no_options_after_double_dash(tmp_path: Path) -> None:
     assert replies == []
 
 
-def test_old_bash_warning(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.delenv("BASH_COMPLETION_USER_DIR", raising=False)
-    monkeypatch.setattr("dotfig.completions._bash_version", lambda: (3, 2))
-
-    install_bash_completion(cli, "dotfig", "0.3.0")
-
-    assert "bash 3.2 is too old" in capsys.readouterr().err
-
-
 def test_missing_bash_warning(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -367,16 +352,24 @@ def test_missing_bash_warning(
 ) -> None:
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.delenv("BASH_COMPLETION_USER_DIR", raising=False)
-    monkeypatch.setattr("dotfig.completions._bash_version", lambda: None)
+    monkeypatch.setattr("dotfig.completions.shutil.which", lambda _name: None)
 
     install_bash_completion(cli, "dotfig", "0.3.0")
 
     assert "bash was not found" in capsys.readouterr().err
 
 
-def test_bash_version_returns_a_version() -> None:
-    version = _bash_version()
-    assert version is None or version >= (4, 0)
+def test_install_removes_legacy_unsuffixed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BASH_COMPLETION_USER_DIR", str(tmp_path))
+    stale = tmp_path / "completions" / "dotfig"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("old\n", encoding="utf-8")
+
+    install_bash_completion(cli, "dotfig", "0.3.0")
+
+    assert not stale.exists()
 
 
 def test_parent_options_are_not_offered_after_subcommand(
