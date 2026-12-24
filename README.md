@@ -194,6 +194,14 @@ dotfig list | cut -f1,3
 
 An empty store prints nothing in this mode.
 
+Pass `--all` to list files from every platform directory. Platform groups appear
+in sorted platform-name order, with `Store` showing each file's platform
+directory. Host paths are still the mirrored paths under `$HOME`, and status
+compares each stored copy with that host path. Root-level files are still
+ignored. IDs are assigned only to entries from the current platform, so
+`--all` shows the same IDs for those entries as plain `list`; other platforms'
+rows have an empty ID and cannot be passed to `restore`.
+
 ### diff
 
 ```sh

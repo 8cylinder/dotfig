@@ -207,6 +207,26 @@ def test_list_platform_path_not_directory_raises(cfg: Config) -> None:
         core.list_managed(cfg)
 
 
+def test_list_all_managed_lists_every_platform(cfg: Config, home: Path) -> None:
+    make_file(cfg.root / "linux" / ".bashrc")
+    make_file(cfg.root / "darwin" / ".macrc")
+    make_file(cfg.root / ".rootfile")
+    make_file(cfg.root / ".github" / "workflow.yml")
+
+    entries = core.list_all_managed(cfg)
+
+    assert [(entry.store, entry.host) for entry in entries] == [
+        (cfg.root / "darwin" / ".macrc", home / ".macrc"),
+        (cfg.root / "linux" / ".bashrc", home / ".bashrc"),
+    ]
+
+
+def test_list_all_managed_missing_root_raises(home: Path) -> None:
+    cfg = Config(root=home / "missing")
+    with pytest.raises(DotfigError, match="does not exist"):
+        core.list_all_managed(cfg)
+
+
 def test_restore_missing_host_creates_copy(cfg: Config, home: Path) -> None:
     make_file(core.platform_root(cfg) / ".config" / "app" / "conf", "data")
     core.restore(cfg, Path(".config") / "app" / "conf")

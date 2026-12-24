@@ -132,6 +132,44 @@ def test_list_only_reads_current_platform(home: Path) -> None:
     assert ".rootfile" not in listed.stdout
 
 
+def test_list_all_reads_every_platform_and_keeps_current_ids(
+    home: Path,
+) -> None:
+    root = home / "tree"
+    assert run(["init", str(root)]).exit_code == 0
+    current = store_dir(root)
+    (current / ".bashrc").write_text("current\n")
+    (current / ".vimrc").write_text("current\n")
+    other = "darwin" if core.platform_name() != "darwin" else "linux"
+    other_dir = root / other
+    other_dir.mkdir()
+    (other_dir / ".otherrc").write_text("other\n")
+    (root / ".rootfile").write_text("root\n")
+
+    regular = run(["list"])
+    listed = run(["list", "--all"])
+
+    assert regular.exit_code == 0, regular.stderr
+    assert listed.exit_code == 0, listed.stderr
+    regular_ids = {
+        Path(row.split("\t")[1]).name: row.split("\t")[0]
+        for row in regular.stdout.splitlines()
+    }
+    rows = [line.split("\t") for line in listed.stdout.splitlines()]
+    by_store = {Path(row[2]).relative_to(root).parts[0:2]: row for row in rows}
+    assert set(by_store) == {
+        (core.platform_name(), ".bashrc"),
+        (core.platform_name(), ".vimrc"),
+        (other, ".otherrc"),
+    }
+    assert (
+        by_store[core.platform_name(), ".bashrc"][0] == regular_ids[".bashrc"]
+    )
+    assert by_store[core.platform_name(), ".vimrc"][0] == regular_ids[".vimrc"]
+    assert not by_store[other, ".otherrc"][0]
+    assert ".rootfile" not in listed.stdout
+
+
 def test_init_twice_requires_force(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
@@ -940,6 +978,27 @@ def test_list_pipe_adds_state_when_a_host_differs(home: Path) -> None:
         f"a\t{home}/.bashrc\t{store_dir(root)}/.bashrc\t✗\tdiffers",
         f"b\t{home}/.vimrc\t{store_dir(root)}/.vimrc\t✓\t-",
     ]
+
+
+def test_list_all_terminal_shows_every_platform(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = home / "tree"
+    assert run(["init", str(root)]).exit_code == 0
+    (store_dir(root) / ".bashrc").write_text("current")
+    other = "darwin" if core.platform_name() != "darwin" else "linux"
+    other_dir = root / other
+    other_dir.mkdir()
+    (other_dir / ".otherrc").write_text("other")
+    module = importlib.import_module("dotfig.cli")
+    monkeypatch.setattr(module, "_stdout_is_tty", lambda: True)
+
+    listed = run(["list", "--all"])
+
+    assert listed.exit_code == 0, listed.stderr
+    text = listed.stdout
+    assert f"{core.platform_name()}/.bashrc" in text
+    assert f"{other}/.otherrc" in text
 
 
 def test_list_terminal_shows_state_for_problems(

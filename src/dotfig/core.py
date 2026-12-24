@@ -474,27 +474,14 @@ def display_path(home: Path, path: Path) -> str:
     return str(Path("~") / relative)
 
 
-def list_managed(cfg: Config, *, home: Path | None = None) -> list[Entry]:
-    """List every file stored under the current platform directory.
-
-    Returns:
-        One entry per stored file, with how the host copy relates to it.
-
-    Raises:
-        DotfigError: If the dotfig root does not exist or the platform path is
-            not a directory.
-
-    """
+def _require_root(cfg: Config) -> None:
     if not cfg.root.is_dir():
         raise DotfigError(
             f"dotfig root {cfg.root} does not exist; run 'dotfig init PATH'"
         )
-    platform = platform_root(cfg)
-    if not platform.exists():
-        return []
-    if not platform.is_dir():
-        raise DotfigError(f"platform store {platform} is not a directory")
-    base = _home(home)
+
+
+def _platform_entries(platform: Path, base: Path) -> list[Entry]:
     entries: list[Entry] = []
     for dirpath, dirnames, filenames in os.walk(platform):
         dirnames[:] = sorted(name for name in dirnames if name != ".git")
@@ -510,6 +497,59 @@ def list_managed(cfg: Config, *, home: Path | None = None) -> list[Entry]:
                     state=host_state(host, store),
                 )
             )
+    return entries
+
+
+def list_managed(cfg: Config, *, home: Path | None = None) -> list[Entry]:
+    """List every file stored under the current platform directory.
+
+    Returns:
+        One entry per stored file, with how the host copy relates to it.
+
+    Raises:
+        DotfigError: If the dotfig root does not exist or the platform path is
+            not a directory.
+
+    """
+    _require_root(cfg)
+    platform = platform_root(cfg)
+    if not platform.exists():
+        return []
+    if not platform.is_dir():
+        raise DotfigError(f"platform store {platform} is not a directory")
+    return _platform_entries(platform, _home(home))
+
+
+def list_all_managed(cfg: Config, *, home: Path | None = None) -> list[Entry]:
+    """List every file stored under every platform directory.
+
+    Platform directories are the non-hidden direct subdirectories of the root,
+    sorted by name. Each platform's entries keep the same order as
+    ``list_managed`` uses.
+
+    Returns:
+        One entry per stored file across all platforms.
+
+    Raises:
+        DotfigError: If the dotfig root does not exist.
+
+    """
+    if not cfg.root.is_dir():
+        raise DotfigError(
+            f"dotfig root {cfg.root} does not exist; run 'dotfig init PATH'"
+        )
+    base = _home(home)
+    platforms = sorted(
+        (
+            path
+            for path in cfg.root.iterdir()
+            if path.is_dir() and not path.name.startswith(".")
+        ),
+        key=lambda path: path.name,
+    )
+    entries: list[Entry] = []
+    for platform in platforms:
+        entries.extend(_platform_entries(platform, base))
     return entries
 
 

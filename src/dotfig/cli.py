@@ -357,31 +357,69 @@ def _color_common(path: str, common: str, color: str = "cyan") -> str:
 
 
 @cli.command(name="list", cls=AppCommand)
+@click.option(
+    "--all",
+    "show_all",
+    is_flag=True,
+    help="List files from every platform.",
+)
 @_handle_errors
-def list_command() -> None:
+def list_command(*, show_all: bool) -> None:
     """List stored config files with IDs, status, and host state."""
     output = _output()
     cfg = _load_config()
-    entries = core.list_managed(cfg)
+    entries = core.list_all_managed(cfg) if show_all else core.list_managed(cfg)
     if not entries:
         if output.human():
             output.console.print("no stored config files")
         return
-    home = Path.home()
+    ids = _list_ids(cfg, entries, show_all=show_all)
     has_issue = any(not entry.matches for entry in entries)
     if not output.human():
-        for index, entry in enumerate(entries):
-            symbol = "✓" if entry.matches else "✗"
-            fields = [
-                core.entry_id(index),
-                str(entry.host),
-                str(entry.store),
-                symbol,
-            ]
-            if has_issue:
-                fields.append("-" if entry.matches else entry.state.value)
-            click.echo("\t".join(fields))
+        _print_piped_list(entries, ids, has_issue=has_issue)
         return
+    _print_list_table(cfg, entries, ids, has_issue=has_issue)
+
+
+def _list_ids(
+    cfg: Config, entries: list[core.Entry], *, show_all: bool
+) -> list[str]:
+    current = core.platform_root(cfg)
+    ids: list[str] = []
+    next_id = 0
+    for entry in entries:
+        if show_all and current not in entry.store.parents:
+            ids.append("")
+            continue
+        ids.append(core.entry_id(next_id))
+        next_id += 1
+    return ids
+
+
+def _print_piped_list(
+    entries: list[core.Entry], ids: list[str], *, has_issue: bool
+) -> None:
+    for entry, entry_id in zip(entries, ids, strict=True):
+        symbol = "✓" if entry.matches else "✗"
+        fields = [
+            entry_id,
+            str(entry.host),
+            str(entry.store),
+            symbol,
+        ]
+        if has_issue:
+            fields.append("-" if entry.matches else entry.state.value)
+        click.echo("\t".join(fields))
+
+
+def _print_list_table(
+    cfg: Config,
+    entries: list[core.Entry],
+    ids: list[str],
+    *,
+    has_issue: bool,
+) -> None:
+    home = Path.home()
     headers = ["ID", "Host", "Store", "Status"]
     if has_issue:
         headers.append("State")
@@ -392,13 +430,15 @@ def list_command() -> None:
         pad_edge=False,
         border_style="dim",
     )
-    for index, entry in enumerate(entries):
+    for entry, entry_id in zip(entries, ids, strict=True):
         symbol = "✓" if entry.matches else "✗"
         color = "green" if entry.matches else "red"
         path_color = "cyan" if entry.matches else "yellow"
-        common = str(entry.store.relative_to(core.platform_root(cfg)))
+        relative = entry.store.relative_to(cfg.root)
+        common = str(Path(*relative.parts[1:]))
+        id_cell = f"[bright_white]{escape(entry_id)}[/]" if entry_id else ""
         row = [
-            f"[bright_white]{escape(core.entry_id(index))}[/]",
+            id_cell,
             _color_common(
                 core.display_path(home, entry.host), common, path_color
             ),
@@ -411,7 +451,7 @@ def list_command() -> None:
             state = "" if entry.matches else f"[red]{entry.state.value}[/]"
             row.append(state)
         table.add_row(*row)
-    output.console.print(table)
+    _output().console.print(table)
 
 
 @cli.command(cls=AppCommand)
