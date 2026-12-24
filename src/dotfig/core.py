@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import sys
 import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
@@ -75,8 +76,28 @@ def _home(home: Path | None) -> Path:
     return absolute(home) if home is not None else Path.home()
 
 
+def platform_name() -> str:
+    """Return the platform directory name for the current system.
+
+    Returns:
+        ``sys.platform``, such as ``linux`` or ``darwin``.
+
+    """
+    return sys.platform
+
+
+def platform_root(cfg: Config) -> Path:
+    """Return the store directory that mirrors $HOME for this platform.
+
+    Returns:
+        ``cfg.root`` joined with the current platform name.
+
+    """
+    return cfg.root / platform_name()
+
+
 def store_path(cfg: Config, file: Path, *, home: Path | None = None) -> Path:
-    """Map a host file under $HOME to its location in the dotfig root.
+    """Map a host file under $HOME to its location in the platform store.
 
     Returns:
         The path of the file's stored copy.
@@ -93,7 +114,7 @@ def store_path(cfg: Config, file: Path, *, home: Path | None = None) -> Path:
         raise DotfigError(
             f"{file} is outside {base}; only files under $HOME are supported"
         ) from None
-    return cfg.root / relative
+    return platform_root(cfg) / relative
 
 
 def _link_target(file: Path) -> Path | None:
@@ -128,31 +149,45 @@ def _ensure_host(cfg: Config, file: Path, *, home: Path | None = None) -> None:
             f"{file} is the dotfig root dir; store the config file under "
             f"{base} instead"
         )
-    mirror = base / file.relative_to(cfg.root)
+    platform = platform_root(cfg)
+    if file == platform:
+        raise DotfigError(
+            f"{file} is the {platform_name()} store dir; store the config "
+            f"file under {base} instead"
+        )
+    if platform in file.parents:
+        mirror = base / file.relative_to(platform)
+        raise DotfigError(
+            f"{file} is inside the dotfig root {cfg.root}; did you mean to "
+            f"store the config file at {mirror}?"
+        )
     raise DotfigError(
-        f"{file} is inside the dotfig root {cfg.root}; did you mean to store "
-        f"the config file at {mirror}?"
+        f"{file} is inside the dotfig root {cfg.root}, outside the "
+        f"{platform_name()} store; only files under $HOME can be stored"
     )
 
 
 def resolve_store(cfg: Config, file: Path) -> Path:
-    """Resolve a restore argument to a path inside the dotfig root.
+    """Resolve a restore argument to a path inside the platform store.
 
-    FILE is treated as relative to the dotfig root unless it is already an
-    absolute path, in which case it must itself be inside the root.
+    FILE is treated as relative to the platform store unless it is already an
+    absolute path, in which case it must itself be inside the platform store.
 
     Returns:
         The absolute path of the stored file.
 
     Raises:
-        DotfigError: If FILE resolves to a path outside the dotfig root.
+        DotfigError: If FILE resolves outside the current platform store.
 
     """
+    platform = platform_root(cfg)
     expanded = Path(os.path.expandvars(str(file))).expanduser()
-    candidate = expanded if expanded.is_absolute() else cfg.root / expanded
+    candidate = expanded if expanded.is_absolute() else platform / expanded
     store = absolute(candidate)
-    if store != cfg.root and cfg.root not in store.parents:
-        raise DotfigError(f"{file} is not inside the dotfig root {cfg.root}")
+    if store != platform and platform not in store.parents:
+        raise DotfigError(
+            f"{file} is not inside the {platform_name()} store {platform}"
+        )
     return store
 
 
@@ -166,7 +201,7 @@ def restore_paths(
 
     """
     store = resolve_store(cfg, file)
-    host = _home(home) / store.relative_to(cfg.root)
+    host = _home(home) / store.relative_to(platform_root(cfg))
     return store, host
 
 
@@ -440,28 +475,34 @@ def display_path(home: Path, path: Path) -> str:
 
 
 def list_managed(cfg: Config, *, home: Path | None = None) -> list[Entry]:
-    """List every file stored under the dotfig root.
+    """List every file stored under the current platform directory.
 
     Returns:
         One entry per stored file, with how the host copy relates to it.
 
     Raises:
-        DotfigError: If the dotfig root does not exist.
+        DotfigError: If the dotfig root does not exist or the platform path is
+            not a directory.
 
     """
     if not cfg.root.is_dir():
         raise DotfigError(
             f"dotfig root {cfg.root} does not exist; run 'dotfig init PATH'"
         )
+    platform = platform_root(cfg)
+    if not platform.exists():
+        return []
+    if not platform.is_dir():
+        raise DotfigError(f"platform store {platform} is not a directory")
     base = _home(home)
     entries: list[Entry] = []
-    for dirpath, dirnames, filenames in os.walk(cfg.root):
+    for dirpath, dirnames, filenames in os.walk(platform):
         dirnames[:] = sorted(name for name in dirnames if name != ".git")
         for name in sorted(filenames):
             if name.endswith(".BAK"):
                 continue
             store = Path(dirpath) / name
-            host = base / store.relative_to(cfg.root)
+            host = base / store.relative_to(platform)
             entries.append(
                 Entry(
                     host=host,

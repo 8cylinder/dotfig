@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from click.testing import CliRunner, Result
 
+from dotfig import core
 from dotfig.cli import _color_common, _print_diff, cli
 from dotfig.config import Config, config_path
 
@@ -23,6 +24,10 @@ def run(args: list[str], input_text: str | None = None) -> Result:
 
 def output(result: Result) -> str:
     return result.output
+
+
+def store_dir(root: Path) -> Path:
+    return core.platform_root(Config(root=root))
 
 
 def fake_ask(
@@ -104,8 +109,27 @@ def test_init_creates_root_and_config(home: Path) -> None:
     result = run(["init", str(root)])
     assert result.exit_code == 0, output(result)
     assert root.is_dir()
+    assert store_dir(root).is_dir()
     assert config_path().is_file()
     assert str(root) in output(result)
+
+
+def test_list_only_reads_current_platform(home: Path) -> None:
+    root = home / "tree"
+    assert run(["init", str(root)]).exit_code == 0
+    (store_dir(root) / ".bashrc").write_text("current\n")
+    other = "darwin" if core.platform_name() != "darwin" else "linux"
+    other_dir = root / other
+    other_dir.mkdir()
+    (other_dir / ".otherrc").write_text("other\n")
+    (root / ".rootfile").write_text("root\n")
+
+    listed = run(["list"])
+
+    assert listed.exit_code == 0, output(listed)
+    assert ".bashrc" in listed.stdout
+    assert ".otherrc" not in listed.stdout
+    assert ".rootfile" not in listed.stdout
 
 
 def test_init_twice_requires_force(home: Path) -> None:
@@ -127,7 +151,7 @@ def test_store_list_restore_flow(home: Path) -> None:
     assert stored.exit_code == 0, output(stored)
     assert not config.is_symlink()
     assert config.read_text() == "export X=1"
-    assert (root / ".bashrc").read_text() == "export X=1"
+    assert (store_dir(root) / ".bashrc").read_text() == "export X=1"
 
     listed = run(["list"])
     assert listed.exit_code == 0, output(listed)
@@ -151,7 +175,7 @@ def test_store_accepts_id_for_stored_file(home: Path) -> None:
     result = run(["store", "a"])
     assert result.exit_code == 0, output(result)
     assert "already stored" in output(result)
-    assert (root / ".bashrc").read_text() == "export X=1"
+    assert (store_dir(root) / ".bashrc").read_text() == "export X=1"
 
 
 def test_store_id_force_updates_stored_copy(home: Path) -> None:
@@ -165,8 +189,8 @@ def test_store_id_force_updates_stored_copy(home: Path) -> None:
     result = run(["store", "a", "--force"], "y\n")
     assert result.exit_code == 0, output(result)
     assert "This will overwrite" in output(result)
-    assert (root / ".bashrc").read_text() == "new\n"
-    assert (root / ".bashrc.BAK").read_text() == "old\n"
+    assert (store_dir(root) / ".bashrc").read_text() == "new\n"
+    assert (store_dir(root) / ".bashrc.BAK").read_text() == "old\n"
 
 
 def test_store_prefers_existing_path_over_id(
@@ -183,8 +207,8 @@ def test_store_prefers_existing_path_over_id(
 
     result = run(["store", "a"])
     assert result.exit_code == 0, output(result)
-    assert (root / "a").read_text() == "local\n"
-    assert (root / ".bashrc").read_text() == "stored\n"
+    assert (store_dir(root) / "a").read_text() == "local\n"
+    assert (store_dir(root) / ".bashrc").read_text() == "stored\n"
 
 
 def test_store_conflict_exits_nonzero(home: Path) -> None:
@@ -192,7 +216,7 @@ def test_store_conflict_exits_nonzero(home: Path) -> None:
     assert run(["init", str(root)]).exit_code == 0
     config = home / ".bashrc"
     config.write_text("local")
-    (root / ".bashrc").write_text("stored")
+    (store_dir(root) / ".bashrc").write_text("stored")
     result = run(["store", str(config)])
     assert result.exit_code != 0
     assert "different" in output(result)
@@ -204,7 +228,7 @@ def test_store_force_overwrites_stored(home: Path) -> None:
     assert run(["init", str(root)]).exit_code == 0
     config = home / ".bashrc"
     config.write_text("local\n")
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
 
     result = run(["store", "--force", str(config)], "y\n")
@@ -214,7 +238,7 @@ def test_store_force_overwrites_stored(home: Path) -> None:
     assert not config.is_symlink()
     assert config.read_text() == "local\n"
     assert stored.read_text() == "local\n"
-    assert (root / ".bashrc.BAK").read_text() == "stored\n"
+    assert (store_dir(root) / ".bashrc.BAK").read_text() == "stored\n"
 
 
 def test_store_force_prompt_shows_diff_then_aborts(
@@ -224,7 +248,7 @@ def test_store_force_prompt_shows_diff_then_aborts(
     assert run(["init", str(root)]).exit_code == 0
     config = home / ".bashrc"
     config.write_text("local\n")
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
 
     result = run(["store", "--force", str(config)], "d\nn\n")
@@ -234,7 +258,7 @@ def test_store_force_prompt_shows_diff_then_aborts(
     assert config.read_text() == "local\n"
     assert not config.is_symlink()
     assert stored.read_text() == "stored\n"
-    assert not (root / ".bashrc.BAK").exists()
+    assert not (store_dir(root) / ".bashrc.BAK").exists()
 
 
 def test_store_path_inside_root_suggests_config_file(home: Path) -> None:
@@ -247,7 +271,7 @@ def test_store_path_inside_root_suggests_config_file(home: Path) -> None:
 
     config.unlink()
     config.write_text("local\n")
-    stored = root / ".config" / "cm" / ".env"
+    stored = store_dir(root) / ".config" / "cm" / ".env"
 
     result = run(["store", str(stored), "--force"], "y\n")
     assert result.exit_code != 0
@@ -280,7 +304,7 @@ def test_store_symlink_refuses_with_break_hint(home: Path) -> None:
 def test_restore_conflict_exits_nonzero(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored")
+    (store_dir(root) / ".bashrc").write_text("stored")
     config = home / ".bashrc"
     config.write_text("local")
     result = run(["restore", "a"])
@@ -293,7 +317,7 @@ def test_restore_conflict_exits_nonzero(home: Path) -> None:
 def test_restore_dry_run_makes_no_changes(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored")
+    (store_dir(root) / ".bashrc").write_text("stored")
 
     result = run(["restore", "--dry-run", "a"])
     assert result.exit_code == 0, output(result)
@@ -311,7 +335,7 @@ def test_restore_diff_opens_viewer(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -331,7 +355,7 @@ def test_diff_shows_store_and_host(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -346,7 +370,7 @@ def test_diff_uses_configured_tool(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -386,7 +410,7 @@ def test_diff_reports_matching_files(
 def test_diff_missing_host_fails(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
 
     result = run(["diff", "a"])
     assert result.exit_code != 0
@@ -396,7 +420,7 @@ def test_diff_missing_host_fails(home: Path) -> None:
 def test_diff_rejects_unknown_id(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
 
     result = run(["diff", "z"])
     assert result.exit_code != 0
@@ -408,7 +432,7 @@ def test_diff_requires_terminal(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     (home / ".bashrc").write_text("local\n")
     module = importlib.import_module("dotfig.cli")
     monkeypatch.setattr(module, "_can_use_tui", lambda: False)
@@ -423,7 +447,7 @@ def test_sync_to_store_copies_host_and_backs_up(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -434,7 +458,7 @@ def test_sync_to_store_copies_host_and_backs_up(
     assert result.exit_code == 0, output(result)
     assert calls == [(config, stored, None)]
     assert stored.read_text() == "local\n"
-    assert (root / ".bashrc.BAK").read_text() == "stored\n"
+    assert (store_dir(root) / ".bashrc.BAK").read_text() == "stored\n"
     assert config.read_text() == "local\n"
     assert "backed up" in output(result)
 
@@ -444,7 +468,7 @@ def test_sync_to_host_copies_store_and_backs_up(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -465,7 +489,7 @@ def test_sync_cancel_changes_nothing(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -479,7 +503,7 @@ def test_sync_cancel_changes_nothing(
     assert stored.read_text() == "stored\n"
     assert "cancelled" in output(result)
     assert not (home / ".bashrc.BAK").exists()
-    assert not (root / ".bashrc.BAK").exists()
+    assert not (store_dir(root) / ".bashrc.BAK").exists()
 
 
 def test_sync_reports_matching_files_without_asking(
@@ -504,7 +528,7 @@ def test_sync_uses_configured_tool(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
     with config_path().open("a", encoding="utf-8") as handle:
@@ -514,7 +538,7 @@ def test_sync_uses_configured_tool(
     result = run(["sync", "a"])
 
     assert result.exit_code == 0, output(result)
-    assert calls == [(config, root / ".bashrc", "diffuse")]
+    assert calls == [(config, store_dir(root) / ".bashrc", "diffuse")]
 
 
 def test_sync_missing_host_fails(
@@ -522,7 +546,7 @@ def test_sync_missing_host_fails(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     calls = fake_ask(monkeypatch, "to_store")
 
     result = run(["sync", "a"])
@@ -537,7 +561,7 @@ def test_sync_rejects_directory_host(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     (home / ".bashrc").mkdir()
     calls = fake_ask(monkeypatch, "to_store")
 
@@ -553,7 +577,7 @@ def test_sync_rejects_host_symlink(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     target = home / "elsewhere"
     target.write_text("foreign\n")
     (home / ".bashrc").symlink_to(target)
@@ -573,7 +597,7 @@ def test_sync_rejects_symlinked_stored_copy(
     assert run(["init", str(root)]).exit_code == 0
     target = home / "elsewhere"
     target.write_text("foreign\n")
-    (root / ".bashrc").symlink_to(target)
+    (store_dir(root) / ".bashrc").symlink_to(target)
     calls = fake_ask(monkeypatch, "to_store")
 
     result = run(["sync", "a"])
@@ -586,7 +610,7 @@ def test_sync_rejects_symlinked_stored_copy(
 def test_sync_rejects_unknown_id(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
 
     result = run(["sync", "z"])
 
@@ -599,7 +623,7 @@ def test_sync_requires_terminal(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     (home / ".bashrc").write_text("local\n")
     module = importlib.import_module("dotfig.cli")
     monkeypatch.setattr(module, "_can_ask", lambda: False)
@@ -615,7 +639,7 @@ def test_restore_diff_requires_terminal(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     (home / ".bashrc").write_text("local\n")
     module = importlib.import_module("dotfig.cli")
     monkeypatch.setattr(module, "_can_use_tui", lambda: False)
@@ -630,7 +654,7 @@ def test_restore_diff_reports_missing_diff_tools(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     (home / ".bashrc").write_text("local\n")
     module = importlib.import_module("dotfig.cli")
     diffview = importlib.import_module("dotfig.diffview")
@@ -647,7 +671,7 @@ def test_restore_dry_run_diff(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -662,7 +686,7 @@ def test_restore_force_diff_opens_viewer(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -677,7 +701,7 @@ def test_restore_force_diff_opens_viewer(
 def test_restore_force_symlink_replaces(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     foreign = home / "elsewhere"
     foreign.write_text("foreign\n")
@@ -698,7 +722,7 @@ def test_restore_force_symlink_diff_then_replaces(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     foreign = home / "elsewhere"
     foreign.write_text("foreign\n")
@@ -716,7 +740,7 @@ def test_restore_force_symlink_diff_then_replaces(
 def test_restore_force_symlink_prompt_aborts(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     foreign = home / "elsewhere"
     foreign.write_text("foreign\n")
     config = home / ".bashrc"
@@ -733,7 +757,7 @@ def test_restore_force_symlink_prompt_aborts(home: Path) -> None:
 def test_restore_force_dry_run_symlink_reports_replace(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     foreign = home / "elsewhere"
     foreign.write_text("foreign\n")
     config = home / ".bashrc"
@@ -750,7 +774,7 @@ def test_restore_force_dry_run_symlink_reports_replace(home: Path) -> None:
 def test_restore_force_overwrites_different_contents(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
 
@@ -768,7 +792,7 @@ def test_restore_force_prompt_shows_diff_then_overwrites(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -786,7 +810,7 @@ def test_restore_force_prompt_diff_then_aborts(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
@@ -803,7 +827,7 @@ def test_restore_force_prompt_diff_then_aborts(
 def test_restore_force_prompt_aborts(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     config = home / ".bashrc"
     config.write_text("local\n")
 
@@ -818,7 +842,7 @@ def test_restore_force_prompt_aborts(home: Path) -> None:
 def test_restore_force_without_conflict_does_not_prompt(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
 
     result = run(["restore", "--force", "a"])
     assert result.exit_code == 0, output(result)
@@ -836,7 +860,7 @@ def test_list_without_init_fails(home: Path) -> None:
 def test_break_replaces_managed_symlink_with_copy(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    stored = root / ".bashrc"
+    stored = store_dir(root) / ".bashrc"
     stored.write_text("stored\n")
     config = home / ".bashrc"
     config.symlink_to(stored)
@@ -852,7 +876,7 @@ def test_break_replaces_managed_symlink_with_copy(home: Path) -> None:
 def test_break_requires_symlink(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored\n")
+    (store_dir(root) / ".bashrc").write_text("stored\n")
     (home / ".bashrc").write_text("stored\n")
 
     result = run(["break", "a"])
@@ -895,7 +919,7 @@ def test_list_pipe_is_tab_separated(home: Path) -> None:
     listed = run(["list"])
     assert listed.exit_code == 0, output(listed)
     assert listed.output.splitlines() == [
-        f"a\t{home}/.bashrc\t{root}/.bashrc\t✓"
+        f"a\t{home}/.bashrc\t{store_dir(root)}/.bashrc\t✓"
     ]
 
 
@@ -913,8 +937,8 @@ def test_list_pipe_adds_state_when_a_host_differs(home: Path) -> None:
     listed = run(["list"])
     assert listed.exit_code == 0, output(listed)
     assert listed.output.splitlines() == [
-        f"a\t{home}/.bashrc\t{root}/.bashrc\t✗\tdiffers",
-        f"b\t{home}/.vimrc\t{root}/.vimrc\t✓\t-",
+        f"a\t{home}/.bashrc\t{store_dir(root)}/.bashrc\t✗\tdiffers",
+        f"b\t{home}/.vimrc\t{store_dir(root)}/.vimrc\t✓\t-",
     ]
 
 
@@ -923,7 +947,7 @@ def test_list_terminal_shows_state_for_problems(
 ) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".gemrc").write_text("stored")
+    (store_dir(root) / ".gemrc").write_text("stored")
     module = importlib.import_module("dotfig.cli")
     monkeypatch.setattr(module, "_stdout_is_tty", lambda: True)
 
@@ -953,7 +977,7 @@ def test_list_terminal_shows_table(
     assert "Host" in text
     assert "Status" in text
     assert "State" not in text
-    assert "~/tree/.bashrc" in text
+    assert f"~/tree/{core.platform_name()}/.bashrc" in text
     assert "~/.bashrc" in text
     assert "✓" in text
 
@@ -975,7 +999,7 @@ def test_list_color_always_colors_differing_paths_yellow(home: Path) -> None:
 def test_restore_rejects_unknown_id(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
-    (root / ".bashrc").write_text("stored")
+    (store_dir(root) / ".bashrc").write_text("stored")
 
     for ref in ("z", ".bashrc"):
         result = run(["restore", ref])
@@ -988,7 +1012,7 @@ def test_list_and_restore_two_letter_ids(home: Path) -> None:
     root = home / "tree"
     assert run(["init", str(root)]).exit_code == 0
     for index in range(27):
-        (root / f"file{index:02d}").write_text(str(index))
+        (store_dir(root) / f"file{index:02d}").write_text(str(index))
 
     listed = run(["list"])
     assert listed.exit_code == 0, output(listed)

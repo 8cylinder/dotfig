@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner, Result
 
+from dotfig import core
 from dotfig.config import Config
 from dotfig.gitstore import PullResult, _failure_message, pull_if_clean
 
@@ -45,8 +46,10 @@ def make_git_store(tmp_path: Path) -> tuple[Path, Path]:
     run_git(tmp_path, "clone", str(remote), str(seed))
     run_git(seed, "config", "user.name", "Test")
     run_git(seed, "config", "user.email", "test@example.com")
-    (seed / "base.txt").write_text("base\n")
-    run_git(seed, "add", "base.txt")
+    platform_file = seed / core.platform_name() / "base.txt"
+    platform_file.parent.mkdir()
+    platform_file.write_text("base\n")
+    run_git(seed, "add", str(platform_file.relative_to(seed)))
     run_git(seed, "commit", "-m", "initial")
     run_git(seed, "push", "-u", "origin", "main")
 
@@ -58,7 +61,9 @@ def make_git_store(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def push_update(seed: Path, name: str = "from-remote.txt") -> None:
-    (seed / name).write_text(f"{name}\n")
+    path = seed / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{path.name}\n")
     run_git(seed, "add", name)
     run_git(seed, "commit", "-m", f"add {name}")
     run_git(seed, "push")
@@ -111,11 +116,12 @@ def test_dirty_store_skips_pull(
 ) -> None:
     root, seed = git_store
     push_update(seed)
+    base = root / core.platform_name() / "base.txt"
     if dirty == "modified":
-        (root / "base.txt").write_text("changed\n")
+        base.write_text("changed\n")
     elif dirty == "staged":
-        (root / "base.txt").write_text("changed\n")
-        run_git(root, "add", "base.txt")
+        base.write_text("changed\n")
+        run_git(root, "add", str(base.relative_to(root)))
     else:
         (root / "local.txt").write_text("untracked\n")
 
@@ -257,12 +263,12 @@ def test_cli_pulls_before_resolving_ids(
     configured_store: tuple[Path, Path],
 ) -> None:
     root, seed = configured_store
-    push_update(seed, ".bashrc")
+    push_update(seed, f"{core.platform_name()}/.bashrc")
 
     result = cli_run(["restore", "a"])
 
     assert result.exit_code == 0, result.stderr
-    assert (root / ".bashrc").is_file()
+    assert (root / core.platform_name() / ".bashrc").is_file()
     assert (
         Path(os.environ["HOME"], ".bashrc").read_text(encoding="utf-8")
         == ".bashrc\n"

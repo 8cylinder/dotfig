@@ -6,9 +6,9 @@
 [![License: GPL-2.0-only](https://img.shields.io/badge/license-GPL--2.0--only-blue.svg)](LICENSE)
 
 Manage individual config files with a git-friendly tree. dotfig keeps copies of
-files in a root directory that mirrors their path in `$HOME`, copying files
-between the store and the host. Commit the root to git and check it out on other
-machines to sync your configs.
+files in a per-platform directory under a root directory, mirroring each path in
+`$HOME`, and copies files between the store and the host. Commit the root to git
+and check it out on other machines to sync your configs.
 
 ## Requirements
 
@@ -65,8 +65,8 @@ ok wrote /home/you/.config/dotfig/config.toml
 $ dotfig store ~/.bashrc
 ok stored /home/you/.bashrc
 $ dotfig list
-ID   Host          Store                 Status
-a    ~/.bashrc     ~/dotfiles/.bashrc    ✓
+ID   Host          Store                        Status
+a    ~/.bashrc     ~/dotfiles/linux/.bashrc     ✓
 ```
 
 Restore it on another machine after cloning `~/dotfiles`:
@@ -103,6 +103,19 @@ piped `list` output is plain unless color is forced with `--color=always`.
 
 Running `dotfig` with no arguments is equivalent to `dotfig list`.
 
+### Platform directories
+
+The store separates files by platform. Inside the root, a directory named after
+`sys.platform` (`linux` on Linux, `darwin` on macOS) mirrors `$HOME`:
+`<root>/linux/.bashrc` corresponds to `~/.bashrc`. Commands only read and write
+the directory for the current platform; other platform directories and
+root-level files are ignored. The root itself remains the git repository, and
+`root` in the config still points at it.
+
+A missing platform directory is treated as an empty store. `store` creates it
+when needed, and `init` creates the current platform directory. Paths inside
+another platform directory cannot be used as store arguments.
+
 ### Automatic git pull
 
 Before running a command that uses the store (`list`, `diff`, `sync`,
@@ -134,9 +147,9 @@ pull.
 dotfig init PATH
 ```
 
-Create `PATH` (the dotfig root) if it does not exist and write the platform
-config file. The config file is created with mode `0600`. Use `--force` to
-overwrite an existing config.
+Create `PATH` (the dotfig root) and `PATH/<platform>` if they do not exist, and
+write the platform config file. The config file is created with mode `0600`.
+Use `--force` to overwrite an existing config.
 
 ```sh
 dotfig init ~/dotfiles
@@ -148,8 +161,9 @@ dotfig init ~/dotfiles
 dotfig list
 ```
 
-List every stored file with four columns by default: `ID`, `Host` (the mirrored
-path under `$HOME`), `Store` (the stored path in the root), and `Status`: `✓`
+List every file stored for the current platform with four columns by default:
+`ID`, `Host` (the mirrored path under `$HOME`), `Store` (the stored path under
+the root's platform directory), and `Status`: `✓`
 when the host path is a regular file with identical contents, `✗` when it
 differs, is missing, is not a regular file, or is still a symlink. When any
 entry is `✗`, `list` adds a `State` column saying why: `missing`, `symlink` (a
@@ -162,9 +176,10 @@ order: `a` through `z`, then `aa`, `ab`, and so on. Use these IDs with
 can shift later IDs. Paths under `$HOME` are shown with a leading `~`; paths
 outside it are shown absolute. The shared trailing path components appear in
 cyan in both columns when the host copy matches, and in yellow when it
-differs. The `.git` directory is skipped so the root can itself be a git repo,
-and files whose names end in `.BAK` (backups made by `--force`) are not
-listed.
+differs. Only the current platform directory is walked, so other platforms'
+files and files at the root are not listed. The `.git` directory is skipped so
+the root can itself be a git repo, and files whose names end in `.BAK` (backups
+made by `--force`) are not listed.
 
 When output is piped, `dotfig list` prints one row per entry with no header:
 `id`, `store`, `host`, and `status` separated by tabs, without colors. The
@@ -224,8 +239,9 @@ dotfig store FILE
 dotfig store ID
 ```
 
-Copy `FILE` into the root, mirroring its `$HOME` path. `FILE` stays in place as
-a regular file; dotfig never creates symlinks. If the file is already stored,
+Copy `FILE` into the current platform directory, mirroring its `$HOME` path.
+`FILE` stays in place as a regular file; dotfig never creates symlinks. If the
+file is already stored,
 `ID` from `dotfig list` (case-insensitive) can be passed instead of its path;
 paths take precedence when the argument names an existing file.
 
@@ -236,8 +252,10 @@ paths take precedence when the argument names an existing file.
   instead. Like `restore --force`, it asks for confirmation
   (`Continue? [y/N/(d)iff]`) and `d` opens the diff viewer before asking again.
 - `FILE` must be under `$HOME` and is never resolved through symlinks. A path
-  inside the dotfig root is an error: it names a stored copy, and the message
-  points at the matching config file under `$HOME`.
+  inside the current platform directory is an error: it names a stored copy,
+  and the message points at the matching config file under `$HOME`. Paths
+  inside the root but outside the current platform directory are also errors
+  and are not treated as stored copies.
 
 ### restore
 
@@ -247,8 +265,9 @@ dotfig restore ID
 
 Copy a stored file back to its host path in `$HOME`. `ID` is the identifier
 shown by `dotfig list`; it is case-insensitive. Paths are not accepted, so run
-`dotfig list` first if you do not know the ID. The mirrored path under `$HOME`
-is the host path, and its parent directories are created if needed.
+`dotfig list` first if you do not know the ID. The path relative to the current
+platform directory is mirrored under `$HOME`, and its parent directories are
+created if needed.
 
 ```sh
 dotfig list
@@ -303,7 +322,8 @@ root = "/home/you/dotfiles"
 diff_tool = "diffuse"
 ```
 
-`root` is required. A relative `root` resolves against the config file's
+`root` is required and points at the shared store directory containing the
+platform subdirectories. A relative `root` resolves against the config file's
 directory, not the current working directory. `diff_tool` names an executable
 on `PATH`; dotfig runs it with the original and modified file paths. When the
 field is absent or the executable is not on `PATH`, dotfig falls back to

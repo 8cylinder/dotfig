@@ -326,7 +326,9 @@ def init(path: Path, *, force: bool) -> None:
     _ensure_new_config(cfg_path, force=force)
     root = core.absolute(path)
     root.mkdir(parents=True, exist_ok=True)
-    Config(root=root).save()
+    cfg = Config(root=root)
+    core.platform_root(cfg).mkdir(parents=True, exist_ok=True)
+    cfg.save()
     output = _output()
     output.console.print(
         f"[green]ok[/green] initialized dotfig root at {escape(str(root))}"
@@ -394,7 +396,7 @@ def list_command() -> None:
         symbol = "✓" if entry.matches else "✗"
         color = "green" if entry.matches else "red"
         path_color = "cyan" if entry.matches else "yellow"
-        common = str(entry.store.relative_to(cfg.root))
+        common = str(entry.store.relative_to(core.platform_root(cfg)))
         row = [
             f"[bright_white]{escape(core.entry_id(index))}[/]",
             _color_common(
