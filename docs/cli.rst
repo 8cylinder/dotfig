@@ -16,6 +16,12 @@ their path in ``$HOME``. Store a file to copy it into the root; restore an
 entry to copy it back, or sync either direction from a diff. The root can be a
 git repository, so the stored copies travel between machines.
 
+Before commands that use the store, dotfig runs ``git pull`` when the root is a
+clean git checkout with an upstream branch. The pull only updates the store;
+host files change only through ``restore`` and ``sync``. Pull failures produce
+a warning on stderr and the command continues with the local store. ``init``
+and the global metadata options do not pull.
+
 COMMANDS
 --------
 

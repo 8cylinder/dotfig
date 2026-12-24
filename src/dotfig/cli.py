@@ -20,6 +20,7 @@ from . import core
 from .completions import install_bash_completion
 from .config import Config, DotfigError, config_path
 from .diffview import ask_sync_direction, show_diff
+from .gitstore import pull_if_clean
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -170,6 +171,30 @@ def _print_result(message: str) -> None:
         output.console.print(escape(message), soft_wrap=True)
         return
     output.console.print(f"[green]ok[/green] {escape(message)}")
+
+
+def _warning(message: str) -> None:
+    _output().err_console.print(
+        f"[yellow]warning:[/yellow] {escape(message)}", soft_wrap=True
+    )
+
+
+def _load_config() -> Config:
+    """Load the config and pull a clean git store before the command runs.
+
+    Returns:
+        The loaded configuration for use by the command.
+
+    """
+    cfg = Config.load()
+    result = pull_if_clean(cfg.root)
+    if result.status == "updated":
+        _output().err_console.print(
+            f"[green]pulled[/green] {escape(str(cfg.root))}", soft_wrap=True
+        )
+    elif result.status == "failed":
+        _warning(f"could not pull updates into {cfg.root}: {result.message}")
+    return cfg
 
 
 def _handle_errors[**P](func: Callable[P, None]) -> Callable[P, None]:
@@ -334,7 +359,7 @@ def _color_common(path: str, common: str, color: str = "cyan") -> str:
 def list_command() -> None:
     """List stored config files with IDs, status, and host state."""
     output = _output()
-    cfg = Config.load()
+    cfg = _load_config()
     entries = core.list_managed(cfg)
     if not entries:
         if output.human():
@@ -395,7 +420,7 @@ def diff(entry_id: str) -> None:
 
     ID is the identifier shown by 'dotfig list'.
     """
-    cfg = Config.load()
+    cfg = _load_config()
     entry = core.find_entry(core.list_managed(cfg), entry_id)
     store, host = _diff_paths(cfg, entry)
     if core.contents_equal(store, host):
@@ -414,7 +439,7 @@ def sync(entry_id: str) -> None:
 
     ID is the identifier shown by 'dotfig list'.
     """
-    cfg = Config.load()
+    cfg = _load_config()
     entry = core.find_entry(core.list_managed(cfg), entry_id)
     store, host = _sync_paths(cfg, entry)
     if core.contents_equal(store, host):
@@ -445,7 +470,7 @@ def store(file: Path, *, force: bool) -> None:
 
     FILE may also be the ID of a file that is already stored.
     """
-    cfg = Config.load()
+    cfg = _load_config()
     file = _resolve_store_target(cfg, file)
     if force and not core.inside_root(cfg, file):
         stored = core.store_path(cfg, file)
@@ -503,7 +528,7 @@ def restore(
 
     ID is the identifier shown by 'dotfig list'.
     """
-    cfg = Config.load()
+    cfg = _load_config()
     entry = core.find_entry(core.list_managed(cfg), entry_id)
     if show_diff:
         _show_diff(cfg, entry.store)
@@ -521,7 +546,7 @@ def restore(
 @_handle_errors
 def break_command(entry_id: str) -> None:
     """Replace a managed host symlink with a copy of the stored file."""
-    cfg = Config.load()
+    cfg = _load_config()
     entry = core.find_entry(core.list_managed(cfg), entry_id)
     _print_result(core.break_link(cfg, entry.store))
 

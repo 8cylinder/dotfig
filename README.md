@@ -103,6 +103,31 @@ piped `list` output is plain unless color is forced with `--color=always`.
 
 Running `dotfig` with no arguments is equivalent to `dotfig list`.
 
+### Automatic git pull
+
+Before running a command that uses the store (`list`, `diff`, `sync`,
+`store`, `restore`, and `break`; bare `dotfig` counts as `list`), dotfig checks
+whether the root is the top level of a git work tree with an upstream branch.
+If so, and the checkout is clean, dotfig runs `git pull` before the command
+computes entries or IDs. This means `restore ID` and the other commands see
+newly pulled files immediately. Host files are not changed by the pull; only
+the stored copies are updated.
+
+A checkout is clean only when it has no staged or unstaged changes, no
+untracked files, and no merge, rebase, cherry-pick, revert, or bisect in
+progress. The pull is a normal `git pull`, so it follows the repository's
+merge/rebase configuration. It runs without terminal prompts or a merge-message
+editor, so authentication must be configured for non-interactive use.
+
+When `HEAD` moves, dotfig prints a `pulled` notice on stderr; being up to date,
+not using a git repository, having no upstream, or skipping a dirty checkout
+are silent. If the pull fails (for example, offline or because branches have
+diverged without a configured reconciliation strategy), dotfig prints a
+`warning:` on stderr and continues with the local store. A conflict can leave
+an in-progress merge or rebase in the root; resolve it in git before the next
+pull. `init`, `--help`, `--version`, `--config`, and `--completions` never
+pull.
+
 ### init
 
 ```sh
